@@ -2,7 +2,7 @@
 
 This guide upgrades a site from OpenStack 2025.1 to OpenStack 2026.1. Both releases run on Ubuntu 24.04, so there is no OS upgrade. 2025.1 to 2026.1 is a supported skip-level (SLURP) upgrade, done in one step.
 
-Three changes must be finished on 2025.1 first, because 2026.1 can't do them: the move to Ironic's built-in inspection, the switch to ProxySQL, and replacing old keystone password hashes. Do the pre-work first.
+Do the pre-work on 2025.1 first. Moving Ironic nodes to the built-in inspection can only be done there, because 2026.1 removes the old interface. The pre-work also switches database access to ProxySQL, which the latest 2025.1 does on its next deploy, and replaces old keystone password hashes.
 
 ## Pre-Work
 
@@ -21,71 +21,98 @@ rm -rf venv/
 ./cc-ansible install_deps
 ```
 
-* Prepare for ProxySQL. The latest 2025.1 switches database access from HAProxy to ProxySQL on the next deploy, and ProxySQL rejects passwords that start with `*`. Check `passwords.yml` for database passwords starting with `*`, empty them with `./cc-ansible edit_passwords`, then generate those and any new passwords:
+### Migrate to ProxySQL for DB connections
 
-```shell
-./cc-ansible update_passwords
-```
+2025.1 introdced ProxySQL to replace HAProxy in front of the DB. Any services which access the DB directly, or via HAProxy, will now need to authenticate to ProxySQL first. We have disabled this by default in 2025.1, but it is required in 2026.1.
+The following steps ensure this works for chi-in-a-box packaged items.
 
-* Ensure containers are clean and up to date. This deploy also switches the site to ProxySQL:
+#### Ensure that passwords.yml doesn't store pre-hashed db passwords, since ProxySQL can't use them.
+1. Run `./cc-ansible view_passwords`, and note any that start with `*`. There may not be any!
+2. Regenerate these by running `./cc-ansible edit_passwords`, and deleting the value (after the `:`) for one from step 1.
+3. Add any missing passwords by running `./cc-ansible update_passwords`
 
-```shell
-./cc-ansible pull
-./cc-ansible genconfig
-./cc-ansible deploy
-```
+#### Enable and deploy ProxySQL
 
-* Run `docker ps` and check that all containers are running tag `2025.1-ubuntu-noble`.
+1. In your site config's defaults.yml, set `enable_proxysql: true`
+2. Template the new config: `./cc-ansible genconfig`. You will see the DB connection strings change for all services, as well as the new proxysql config be generated.
+3. Deploy to restart containers with the new config: `./cc-ansible deploy`
+4. Run post-deploy to switch hammers, usage reporting, and so on to proxysql too: `./cc-ansible post-deploy`
+
 
 ### Move to Ironic's built-in inspection
 
-Ironic 2026.1 removes the `inspector` inspect interface. If `inspector` is still listed in `enabled_inspect_interfaces`, Ironic won't start. Every node has to move to the `agent` inspect interface while both are still available.
+Ironic has deprecated the separate "ironic-inspector" service, and migrated that functionality into ironic-conductor. In 2026.1, the deprecated methods are fully removed, and if nodes still reference them, Ironic will fail to start. Therefore, the migration must be completed prior to upgrading from 2025.1 to 2026.1
 
-!!! todo
-    The step-by-step guide for this migration isn't written yet (tracker `ost-rsh`).
+This requires ensuring that Ironic's `enabled_inspect_interfaces` includes `agent`, that every node is set to use `agent` instead of `inspector`, and that new enough IPA ramdisk is specified, in order to use the new API.
 
-When it's done, no node should use the old interface:
+Procedure:
 
-```shell
-openstack baremetal node list --fields name inspect_interface -f value | grep -v ' agent$'
-```
+1. Ensure that an up-to-date IPA kernel and ramdisk is configured.
+   
+   Running `./cc-ansible post-deploy` will have created glance images for our current supported IPA iamges. Run the following commands to get the image UUIDs.
+   
+   ```shell
+   openstack image show v1.0_ipa-debian12-2025.1-chi-amd64.kernel -c uuid -f value
+   openstack image show v1.0_ipa-debian12-2025.1-chi-amd64.initramfs -c uuid -f value
+   ```
 
-This should print nothing.
+   In defaults.yml, ensure that `ironic_deploy_kernel` is set to the kernel uuid, and `ironic_deploy_ramdisk` is set to the ramdisk uuid, then run `./cc-ansible deploy --tags ironic`.
+   
+   Also check if any nodes have this value overridden, via `openstack baremetal node list --fields uuid name driver_info`.
+   If any nodes set `deploy_kernel` or `deploy_ramdisk`, either unset them, or update the values to the new images. ARM64 images are also available if necessary.
 
-### Finish the switch to ProxySQL
 
-1. On each MariaDB host, remove `mariadb_clustercheck`, which ProxySQL replaces:
-
-    ```shell
-    sudo systemctl disable --now kolla-mariadb_clustercheck-container.service
-    sudo docker rm mariadb_clustercheck
-    sudo rm /etc/systemd/system/kolla-mariadb_clustercheck-container.service
-    sudo systemctl daemon-reload
-    ```
-
-2. Re-run post-deploy, so hammers and usage reporting log in through ProxySQL:
+2. Check that the `agent` inspect interface is enabled:
 
     ```shell
-    ./cc-ansible post-deploy
+    openstack baremetal driver show ipmi -f value -c enabled_inspect_interfaces
     ```
 
-3. Check that hammers can reach the database. On the hammers host, take `host` and `password` from `sudo cat /etc/hammers/my.cnf`, then:
+    The output should include `agent`.
+
+3. Switch each node from `inspector` to `agent`. By default, ironic will not allow changing this setting on active nodes. To work around this, we will need to toggle each node into maintenance, make the change, and then unset maintenance.
+
+    First, mark note every node that's already in maintenance, to avoid unsetting them later.
+    `openstack baremetal node list --maintenance`
+    These can be updated directly by running `openstack baremetal node set --inspect-interface agent <node_uuid>` on each one.
+
+    Then, list all nodes not in maintenance: `openstack baremetal node list --no-maintenance`. For each one, run:
 
     ```shell
-    sudo docker exec -it mariadb mariadb --skip-ssl-verify-server-cert -u cc_hammers -h <host> -p -e 'SELECT CURRENT_USER();'
+    openstack baremetal node maintenance set <node_uuid>
+    openstack baremetal node set --inspect-interface agent <node_uuid>
+    openstack baremetal node maintenance unset <node_uuid>
     ```
 
-    This should print `cc_hammers@%`.
+    Verify: Run `openstack baremetal node list --fields uuid name inspect_interface`. Every node should set `agent` and not `inspector`.
+
 
 ### Replace sha512 keystone password hashes
 
-Keystone 2026.1 can't verify passwords hashed with sha512_crypt, which old clouds may still have. The deploy above re-sets the kolla service users' passwords, so keystone re-hashes them. For the rest, run:
+Old clouds may still have keystone passwords hashed with sha512_crypt. Upstream keystone can no longer verify these. Chameleon's keystone still can, through a local patch that will be dropped once no site has them. The deploy above re-set the kolla service users' passwords, which re-hashed them. To find and fix the rest, run:
 
 ```shell
 ./cc-ansible --playbook playbooks/db_fixes/keystone_sha512_passwords.yml
 ```
 
-It re-sets `admin`, `heat_domain_admin` and `instance_metrics_writer`, and lists any other users that still have a sha512_crypt password. Disable those that are no longer used (`openstack user set --disable <user>`), and re-set the password of any that are.
+The playbook re-sets the passwords of `admin`, `heat_domain_admin` and `instance_metrics_writer`, then reports every other user that still has a sha512_crypt hash. If it finishes without errors, no users are left.
+
+Otherwise the task `list users to fix by hand` fails once for each remaining user, and the run ends with an error. This error is expected: it is the report. Each failure message starts with a user's name. For each user:
+
+* If it's a kolla service user, named after an OpenStack service, the deploy above would have re-set it if the site still ran that service. Disable it.
+* If nobody uses it any more, disable it:
+
+    ```shell
+    openstack user set --disable <user>
+    ```
+
+* If someone still uses it, set a new password and give it to its owner:
+
+    ```shell
+    openstack user set --password-prompt <user>
+    ```
+
+If the user name exists in more than one domain, add `--domain <domain>` to these commands. Then run the playbook again. It should finish without errors.
 
 ### Remove the RabbitMQ image override
 
