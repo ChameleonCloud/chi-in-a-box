@@ -240,6 +240,17 @@ ironic_erase_devices_metadata_during_deploy: false
 # hammers and scripts can be migrated.
 enable_ironic_inspector: "{{ enable_ironic | bool }}"
 
+# IPA Deploy kernel+ramdisk
+ipa_base_url: https://github.com/ChameleonCloud/ipa-builder/releases/download
+ipa_version: v1.0
+ipa_deploy_images:
+  x86_64:
+    kernel: "ipa-debian12-{{ openstack_release }}-chi-amd64.kernel"
+    ramdisk: "ipa-debian12-{{ openstack_release }}-chi-amd64.initramfs"
+  aarch64:
+    kernel: "ipa-debian12-{{ openstack_release }}-chi-arm64.kernel"
+    ramdisk: "ipa-debian12-{{ openstack_release }}-chi-arm64.initramfs"
+
 # M.S. 2026/08/19
 # Epoxy disabled the ironic neutron agent by default, claiming it's only
 # needed for flat networks, or for networking-baremetal netconf driven config.
