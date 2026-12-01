@@ -29,17 +29,17 @@ ironic_glance_images:
     container_format: aki
     disk_format: aki
   - name: "{{ ipa_version }}_{{ ipa_deploy_images.x86_64.ramdisk }}"
-    url: "{{ ipa_base_url }}/{{ ipa_deploy_images.x86_64.ramdisk }}
+    url: "{{ ipa_base_url }}/{{ ipa_deploy_images.x86_64.ramdisk }}"
     checksum: "sha256:{{ ipa_base_url }}/{{ ipa_version }}/SHA256SUMS"
     container_format: ari
     disk_format: ari
   - name: "{{ ipa_version }}_{{ ipa_deploy_images.aarch64.kernel }}"
-    url: "{{ ipa_base_url }}/{{ ipa_deploy_images.aarch64.kernel }}
+    url: "{{ ipa_base_url }}/{{ ipa_deploy_images.aarch64.kernel }}"
     checksum: "sha256:{{ ipa_base_url }}/{{ ipa_version }}/SHA256SUMS"
     container_format: aki
     disk_format: aki
   - name: "{{ ipa_version }}_{{ ipa_deploy_images.aarch64.ramdisk }}"
-    url: "{{ ipa_base_url }}/{{ ipa_deploy_images.aarch64.ramdisk }}
+    url: "{{ ipa_base_url }}/{{ ipa_deploy_images.aarch64.ramdisk }}"
     checksum: "sha256:{{ ipa_base_url }}/{{ ipa_version }}/SHA256SUMS"
     container_format: ari
     disk_format: ari
