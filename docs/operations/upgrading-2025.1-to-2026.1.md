@@ -97,22 +97,7 @@ Old clouds may still have keystone passwords hashed with sha512_crypt. Upstream 
 
 The playbook re-sets the passwords of `admin`, `heat_domain_admin` and `instance_metrics_writer`, then reports every other user that still has a sha512_crypt hash. If it finishes without errors, no users are left.
 
-Otherwise the task `list users to fix by hand` fails once for each remaining user, and the run ends with an error. This error is expected: it is the report. Each failure message starts with a user's name. For each user:
-
-* If it's a kolla service user, named after an OpenStack service, the deploy above would have re-set it if the site still ran that service. Disable it.
-* If nobody uses it any more, disable it:
-
-    ```shell
-    openstack user set --disable <user>
-    ```
-
-* If someone still uses it, set a new password and give it to its owner:
-
-    ```shell
-    openstack user set --password-prompt <user>
-    ```
-
-If the user name exists in more than one domain, add `--domain <domain>` to these commands. Then run the playbook again. It should finish without errors.
+You don't technically need to do anything about these "left over" users, but it's best practice to clean them up. After the upgrade, if a service is failing to authenticate, check if it's one of these.
 
 ### Remove the RabbitMQ image override
 
@@ -120,7 +105,7 @@ If the user name exists in more than one domain, add `--domain <domain>` to thes
 
 ### Backup!
 
-Back up the database, `/etc/kolla`, chi-in-a-box and site-config by following [Taking backups](backups.md) with `REL=2025.1`, and copy the files off the host.
+Back up the database, `/etc/kolla`, chi-in-a-box and site-config by following [Taking backups](backups.md), and copy the files off the host.
 
 ## OpenStack 2025.1 -> 2026.1
 
@@ -180,13 +165,7 @@ This adds the passwords 2026.1 needs, such as `ironic_pxe_root_password_salt` an
 
 * All containers are tagged `2026.1-ubuntu-noble`, except containers that 2026.1 no longer manages. If a container is still on a 2025.1 image, check site-config for a leftover `<service>_tag` override.
 * RabbitMQ runs 4.2: `docker exec rabbitmq rabbitmqctl version`
-* Remove the containers 2026.1 no longer manages: `ironic_inspector` and `ironic_dnsmasq`. Their kolla systemd units restart them, so stop the units rather than the containers:
+* Remove leftover containers and systemd units that are no longer needed:
 
-    ```shell
-    for c in ironic_inspector ironic_dnsmasq; do
-      systemctl disable --now kolla-$c-container.service
-      rm -f /etc/systemd/system/kolla-$c-container.service
-      docker rm -f $c
-    done
-    systemctl daemon-reload
-    ```
+- ironic_inspector
+- ironic_dnsmasq

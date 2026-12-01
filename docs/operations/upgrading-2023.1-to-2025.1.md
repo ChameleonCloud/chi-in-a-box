@@ -131,7 +131,7 @@ Ensure you can connect to serial-over-LAN and/or the HTML5 console, and that you
 
 ### Backup!
 
-Back up the database, `/etc/kolla`, chi-in-a-box and site-config by following [Taking backups](backups.md) with `REL=2023.1`, and copy the files off the host.
+Back up the database, `/etc/kolla`, chi-in-a-box and site-config by following [Taking backups](backups.md), and copy the files off the host.
 
 ## OpenStack 2023.1 -> 2024.1
 
@@ -272,7 +272,7 @@ Check that all running containers are tagged `2024.1-ubuntu-noble`.
 
 ### Backup!
 
-Back up the database, `/etc/kolla`, chi-in-a-box and site-config by following [Taking backups](backups.md) with `REL=2024.1`, and copy the files off the host.
+Back up the database, `/etc/kolla`, chi-in-a-box and site-config by following [Taking backups](backups.md), and copy the files off the host.
 
 ### RabbitMQ: more queue migration
 
