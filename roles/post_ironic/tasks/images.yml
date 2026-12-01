@@ -9,6 +9,7 @@
     module_args:
       url: "{{ item.url }}"
       dest: "{{ glance_images_tmp }}/{{ item.name }}"
+      checksum: "{{ item.checksum | default(omit) }}"
   loop: "{{ ironic_glance_images }}"
   loop_control:
     label: "{{ item.name }}"
