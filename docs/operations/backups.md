@@ -1,65 +1,66 @@
 # Taking backups
 
-Take these backups before any risky change, such as an OpenStack release upgrade or an OS upgrade. The commands assume the control node is also the deploy host, and that you run them from your `chi-in-a-box` checkout. Set `REL` to the release you are running now:
-
-```shell
-REL=2024.1
-```
+Take these backups before any risky change, such as an OpenStack or OS upgrade. Each step says which host to run it on.
 
 ## 1. Database
 
-Run a full backup with kolla's mariabackup, then copy it out of the `mariadb_backup` docker volume. The scheduled backup timer rotates old files out of that volume after `mariadb_backup_file_age` days (29 by default).
+On the deploy host, from your `chi-in-a-box` checkout, take a full backup:
 
 ```shell
-./cc-ansible mariadb_backup
-B=$(sudo ls -t /var/lib/docker/volumes/mariadb_backup/_data | grep '^mysqlbackup-' | head -1)
-echo $B   # mysqlbackup-DD-MM-YYYY-<epoch>.qp.xbc.xbs.gz
-sudo install -m 600 /var/lib/docker/volumes/mariadb_backup/_data/$B /root/kolla-db-$REL.qp.xbc.xbs.gz
+./cc-ansible mariadb-backup
 ```
 
-Optional: confirm the backup is complete by listing its contents. The `mariadb` container does not mount the backup volume, so `docker exec mariadb ls /backup` fails. Use a throwaway container from the running image instead. It extracts the backup to its own temporary directory, so it needs free disk space of about the size of the database.
+The backup lands in the `mariadb_backup` docker volume on the first host in the `mariadb` group. On that host, list the backups, newest first:
 
 ```shell
-IMG=$(docker inspect mariadb --format '{{.Config.Image}}')
-docker run --rm --network none -v mariadb_backup:/b:ro --entrypoint bash $IMG -c \
-  'd=$(mktemp -d); zcat "/b/$1" | mbstream -x -C $d; find $d -mindepth 1 -maxdepth 1 -type d -printf "%f\n"' _ "$B"
+sudo ls -lt /var/lib/docker/volumes/mariadb_backup/_data
 ```
 
-The output should list each service's database (keystone, neutron, blazar, ...).
-
-## 2. Kolla config (control node)
+The top `full-<date>` directory should be from today. Copy it out of the volume, replacing `<full-date>` with its name:
 
 ```shell
-sudo tar -czf /root/kolla-etc-$REL.tgz -C / etc/kolla
+sudo cp -r /var/lib/docker/volumes/mariadb_backup/_data/<full-date> /root/kolla-db
+sudo chmod 700 /root/kolla-db
+sudo ls -al /root/kolla-db
 ```
 
-## 3. chi-in-a-box and site-config (deploy host)
+You should see something like:
 
-Commit your site-config changes in git first, so the backup matches a known commit. Then, from the directory that contains both checkouts:
+```
+sudo ls -al /root/kolla-db
+total 239216
+drwx------  2 root root        54 Dec  1 15:54 .
+drwx------ 21 root root      4096 Dec  1 15:54 ..
+-rw-r--r--  1 root root 244946826 Dec  1 15:54 backup-full-01-12-2026-1796159849.mbs.gz
+```
+
+## 2. Kolla config
+
+On each control node:
 
 ```shell
-git -C site-config status   # commit any pending changes
-sudo tar -czf /root/ciab-$REL.tgz chi-in-a-box/ site-config/
+sudo tar -czf /root/kolla-etc.tgz /etc/kolla
+sudo chmod 600 /root/kolla-etc.tgz
+```
+
+## 3. chi-in-a-box and site-config
+
+On the deploy host, commit any pending site-config changes first, so the backup matches a known commit. Then, from the directory that contains both checkouts:
+
+```shell
+sudo tar -czf /root/ciab.tgz chi-in-a-box site-config
+sudo chmod 600 /root/ciab.tgz
 ```
 
 !!! warning
-    The tarball contains `site-config/vault_password` and the `passwords.yml` it decrypts, so treat it as a secret.
+    `ciab.tgz` contains `site-config/vault_password` and the `passwords.yml` it decrypts, so treat it as a secret.
 
-## 4. Lock down and copy off-host
+## 4. Copy off-host
 
-```shell
-sudo chown root:root /root/kolla-db-$REL.qp.xbc.xbs.gz /root/kolla-etc-$REL.tgz /root/ciab-$REL.tgz
-sudo chmod 600 /root/kolla-db-$REL.qp.xbc.xbs.gz /root/kolla-etc-$REL.tgz /root/ciab-$REL.tgz
-```
-
-Copy all three files to another machine. A backup that only exists on the host you are upgrading doesn't help if you lose that host.
-
-Not covered here: Glance image data. See [Glance Image Storage](../reference/glance-image-storage.md).
-
-Before risky OS work, confirm that you have out-of-band console access (IPMI serial-over-LAN or the HTML5 console) and can log in as root there.
+Copy `kolla-db`, `kolla-etc.tgz` and `ciab.tgz` from `/root` on each host to another machine. Glance image data is not included. See [Glance Image Storage](../reference/glance-image-storage.md).
 
 ## Restore
 
-* **Database:** copy `kolla-db-$REL.qp.xbc.xbs.gz` back into the `mariadb_backup` volume. Then follow "Restoring backups > Full" in the [kolla-ansible MariaDB backup and restore guide](https://docs.openstack.org/kolla-ansible/2025.1/admin/mariadb-backup-and-restore.html#restoring-backups).
-* **Kolla config:** move the current `/etc/kolla` aside, then run `sudo tar -xzf /root/kolla-etc-$REL.tgz -C /`.
-* **chi-in-a-box and site-config:** move the current directories aside, then run `sudo tar -xzf /root/ciab-$REL.tgz` from the directory that held them.
+* **Database:** copy `kolla-db` back into the `mariadb_backup` volume, then follow "Restoring backups > Full" in the [kolla-ansible MariaDB backup and restore guide](https://docs.openstack.org/kolla-ansible/2025.1/admin/mariadb-backup-and-restore.html#restoring-backups).
+* **Kolla config:** move `/etc/kolla` aside, then run `sudo tar -xzf /root/kolla-etc.tgz -C /`.
+* **chi-in-a-box and site-config:** move both directories aside, then run `sudo tar -xzf /root/ciab.tgz` from their parent directory.
