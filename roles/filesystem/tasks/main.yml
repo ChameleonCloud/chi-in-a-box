@@ -88,7 +88,7 @@
       cloud: "{{ openstack_auth_cloud }}"
       network_name: "{{ filesystem_ganesha_network }}"
       name: "{{ filesystem_ganesha_network }}-subnet"
-      use_default_subnetpool: true
+      subnet_pool: "{{ filesystem_subnet_pool }}"
       enable_dhcp: true
       ip_version: 4
       project: "{{ keystone_admin_project }}"
