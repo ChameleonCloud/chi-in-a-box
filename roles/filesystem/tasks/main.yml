@@ -111,6 +111,9 @@
       name: "{{ filesystem_ganesha_router }}"
   become: True
   register: ganesha_router
+  when:
+    - enable_manila_nfs_ganesha_service | bool
+    - filesystem_ganesha_network_vlan is defined
 
 - name: Create filesystem-ganesha router
   kolla_toolbox:
@@ -129,6 +132,6 @@
   run_once: True
   become: True
   when:
-    - ganesha_router.openstack_routers | length==0
     - enable_manila_nfs_ganesha_service | bool
     - filesystem_ganesha_network_vlan is defined
+    - ganesha_router.routers | length == 0
