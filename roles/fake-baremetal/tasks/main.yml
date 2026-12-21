@@ -39,8 +39,8 @@
 
 - name: set facts for ironic images
   vars:
-    deploy_kernel_img: "{{ image_info.results | selectattr('item', 'eq', 'pxe_deploy_kernel') | first }}"
-    deploy_ramdisk_img: "{{ image_info.results | selectattr('item', 'eq', 'pxe_deploy_ramdisk') | first }}"
+    deploy_kernel_img: "{{ image_info.results | selectattr('item', 'eq', ironic_deploy_image_names[0]) | first }}"
+    deploy_ramdisk_img: "{{ image_info.results | selectattr('item', 'eq', ironic_deploy_image_names[1]) | first }}"
   ansible.builtin.set_fact:
     deploy_kernel_id: "{{ deploy_kernel_img.images[0].id }}"
     deploy_ramdisk_id: "{{ deploy_ramdisk_img.images[0].id }}"

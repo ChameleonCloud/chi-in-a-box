@@ -13,8 +13,8 @@ tenks_ansible_galaxy_roles:
     role_path: "{{tenks_install_dir}}/ansible/roles/stackhpc.libvirt-vm"
 
 ironic_deploy_image_names:
-  - pxe_deploy_kernel
-  - pxe_deploy_ramdisk
+  - "{{ ipa_version }}_{{ ipa_deploy_images.x86_64.kernel }}"
+  - "{{ ipa_version }}_{{ ipa_deploy_images.x86_64.ramdisk }}"
 
 # map 'baremetal' resource class/flavor to node_type 'type0'
 nova_flavors:
@@ -23,7 +23,7 @@ nova_flavors:
 
 # credentials to allow neutron ngs to ssh to local ovs
 generic_switch_user: ngs_ovs_manager
-generic_switch_pubkey: "{{ kolla_ssh_key.public_key }}"
+generic_switch_pubkey: "{{ neutron_ssh_key.public_key }}"
 # what neutron physnet is the ironic provisioning network attached to
 fake_baremetal_node_ram_mb: 4096
 fake_baremetal_node_disk_gb: 10
